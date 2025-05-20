@@ -1,11 +1,76 @@
-import { createSignal, type Component } from "solid-js";
+import { createSignal, onMount, onCleanup, type Component } from "solid-js";
 
 const App: Component = () => {
-  const [signal, updateThing] = createSignal<string>("hello");
+  const [connected, setConnected] = createSignal(false);
+  const [input, setInput] = createSignal("hello");
+  const [socket, setSocket] = createSignal<WebSocket | null>(null);
+
+  function terminateSocket(socket: WebSocket) {
+    socket.close();
+    socket.removeEventListener("open", onSocketOpen);
+    socket.removeEventListener("close", onSocketClose);
+    socket.removeEventListener("message", onMessage);
+    socket.removeEventListener("close", reconnect);
+    socket.removeEventListener("error", reconnect);
+  }
+
+  function connect() {
+    const url = import.meta.env.DEV
+      ? "ws://127.0.0.1:8000/ws" // force 3000 to enable access from vite dev server
+      : `wss://${window.location.host}/ws`;
+    const newSocket = new WebSocket(url);
+    newSocket.addEventListener("open", onSocketOpen);
+    newSocket.addEventListener("close", onSocketClose);
+    newSocket.addEventListener("message", onMessage);
+    newSocket.addEventListener("close", reconnect);
+    newSocket.addEventListener("error", reconnect);
+    setSocket(newSocket);
+    return newSocket;
+  }
+
+  const onSocketOpen = () => setConnected(true);
+  const onSocketClose = () => setConnected(false);
+  const onMessage = (event: MessageEvent) => {
+    console.log("Message received:", event.data);
+  };
+
+  const reconnect = () => {
+    console.log("Reconnecting...");
+    const currentSocket = socket();
+    if (currentSocket) {
+      terminateSocket(currentSocket);
+    }
+    connect();
+  };
+
+  const sendMessage = (message: string) => {
+    const currentSocket = socket();
+    if (currentSocket && currentSocket.readyState <= 1) {
+      currentSocket.send({
+        text: "HEllo",
+        author: "workd",
+      });
+    }
+  };
+
+  onMount(() => {
+    connect();
+  });
+
+  onCleanup(() => {
+    const currentSocket = socket();
+    if (currentSocket) {
+      terminateSocket(currentSocket);
+    }
+  });
+
   return (
-    <div>
-      <header class="text-2xl">{signal()}</header>
-      <button onClick={() => updateThing("world")}>update</button>
+    <div class="flex flex-col gap-4 items-center">
+      <header class="text-2xl">{input()}</header>
+      <button onClick={() => setInput("world")}>update</button>
+      <button onClick={() => sendMessage("Heartbeat")}>Send Heartbeat</button>
+      <button onClick={connect}>connect</button>
+      <div>Connection status: {connected() ? "Connected" : "Disconnected"}</div>
     </div>
   );
 };
