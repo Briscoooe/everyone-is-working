@@ -1,20 +1,11 @@
-import type { Component } from "solid-js";
+import { createSignal, type Component } from "solid-js";
 
 const App: Component = () => {
+  const [signal, updateThing] = createSignal<string>("hello");
   return (
     <div>
-      <header>
-        <p>
-          Edit <code>src/App.tsx</code> and save to reload.
-        </p>
-        <a
-          href="https://github.com/solidjs/solid"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Learn Solid
-        </a>
-      </header>
+      <header class="text-2xl">{signal()}</header>
+      <button onClick={() => updateThing("world")}>update</button>
     </div>
   );
 };
