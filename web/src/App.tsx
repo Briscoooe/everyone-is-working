@@ -1,5 +1,5 @@
 import { createSignal, onMount, onCleanup, type Component } from "solid-js";
-
+import { message_to_string, ChatMessage } from "./generated/shared/shared";
 const App: Component = () => {
   const [connected, setConnected] = createSignal(false);
   const [input, setInput] = createSignal("hello");
@@ -61,13 +61,9 @@ const App: Component = () => {
   const sendMessage = (message: string) => {
     const currentSocket = socket();
     if (currentSocket && currentSocket.readyState <= 1) {
-      currentSocket.send(
-        JSON.stringify({
-          $: "ChatMessage",
-          text: message,
-          author: "workd",
-        }),
-      );
+      const chatMessage = new ChatMessage(message, "Brian");
+      const encoded = message_to_string(chatMessage);
+      currentSocket.send(encoded);
     }
   };
 
