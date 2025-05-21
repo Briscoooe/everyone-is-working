@@ -18,7 +18,7 @@ import app/actors/messages.{
   type CustomWebsocketMessage, type RoomActorMessage, ConnectUser,
   DisconnectUser, SendToAll, SendToClient,
 }
-import shared/src/shared.{ChatMessage}
+import shared/src/shared.{ChatMessage, MouseMovement}
 
 type WebsocketActorState {
   WebsocketActorState(
@@ -92,6 +92,10 @@ fn handle_message(
             use room_subject <- option.then(state.room_subject)
             Some(process.send(room_subject, SendToAll(parsed_message)))
           }
+        }
+        MouseMovement(_x, _y, _author) -> {
+          use room_subject <- option.then(state.room_subject)
+          Some(process.send(room_subject, SendToAll(parsed_message)))
         }
         _ -> {
           logging.log(
