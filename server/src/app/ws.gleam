@@ -18,7 +18,7 @@ import app/actors/messages.{
   type CustomWebsocketMessage, type RoomActorMessage, ConnectUser,
   DisconnectUser, SendToAll, SendToClient,
 }
-import app/actors/shared.{ChatMessage}
+import shared/src/shared.{ChatMessage}
 
 type WebsocketActorState {
   WebsocketActorState(

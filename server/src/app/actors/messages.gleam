@@ -1,5 +1,5 @@
-import app/actors/shared.{type Message}
 import gleam/erlang/process.{type Subject}
+import shared/src/shared.{type Message}
 
 pub type CustomWebsocketMessage {
   SendToClient(message: Message)

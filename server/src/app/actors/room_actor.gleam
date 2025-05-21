@@ -2,7 +2,6 @@ import app/actors/messages.{
   type CustomWebsocketMessage, type RoomActorMessage, ConnectUser,
   DisconnectUser, SendToAll, SendToClient,
 }
-import app/actors/shared.{type Message, RoomUpdate}
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
 import gleam/erlang/process.{type Subject, Normal}
@@ -21,6 +20,7 @@ import mist.{
   type Connection, type ResponseData, type WebsocketConnection,
   type WebsocketMessage, Custom, Text,
 }
+import shared/src/shared.{type Message, RoomUpdate}
 
 pub type RoomActorState {
   RoomActorState(participants: List(#(String, Subject(CustomWebsocketMessage))))
