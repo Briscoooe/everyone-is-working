@@ -4,6 +4,8 @@ const App: Component = () => {
   const [connected, setConnected] = createSignal(false);
   const [input, setInput] = createSignal("hello");
   const [socket, setSocket] = createSignal<WebSocket | null>(null);
+  const [received, setReceived] = createSignal<any[]>([]);
+  const [numParticipants, setNumParticipants] = createSignal<number>(0);
 
   function terminateSocket(socket: WebSocket) {
     socket.close();
@@ -32,6 +34,19 @@ const App: Component = () => {
   const onSocketClose = () => setConnected(false);
   const onMessage = (event: MessageEvent) => {
     console.log("Message received:", event.data);
+    const parsed = JSON.parse(event.data);
+    if (parsed["$"] === "RoomUpdate") {
+      setNumParticipants(parsed.num_participants);
+    }
+    if (parsed["$"] === "ChatMessage") {
+      setReceived([
+        ...received(),
+        {
+          text: parsed.text,
+          author: parsed.author,
+        },
+      ]);
+    }
   };
 
   const reconnect = () => {
@@ -46,10 +61,13 @@ const App: Component = () => {
   const sendMessage = (message: string) => {
     const currentSocket = socket();
     if (currentSocket && currentSocket.readyState <= 1) {
-      currentSocket.send({
-        text: "HEllo",
-        author: "workd",
-      });
+      currentSocket.send(
+        JSON.stringify({
+          $: "ChatMessage",
+          text: message,
+          author: "workd",
+        }),
+      );
     }
   };
 
@@ -66,11 +84,15 @@ const App: Component = () => {
 
   return (
     <div class="flex flex-col gap-4 items-center">
+      <h1 class="text-4xl font-bold">{numParticipants()}</h1>
       <header class="text-2xl">{input()}</header>
       <button onClick={() => setInput("world")}>update</button>
       <button onClick={() => sendMessage("Heartbeat")}>Send Heartbeat</button>
       <button onClick={connect}>connect</button>
       <div>Connection status: {connected() ? "Connected" : "Disconnected"}</div>
+      {received().map((r) => (
+        <div>{r.text}</div>
+      ))}
     </div>
   );
 };

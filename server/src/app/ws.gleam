@@ -62,6 +62,7 @@ fn handle_message(
   connection: WebsocketConnection,
   message: WebsocketMessage(CustomWebsocketMessage),
 ) -> Next(CustomWebsocketMessage, WebsocketActorState) {
+  logging.log(logging.Info, "handle message.....: ")
   case message {
     // internal
     Custom(message) -> {
@@ -75,6 +76,7 @@ fn handle_message(
     }
     // from browser
     Text(message) -> {
+      logging.log(logging.Info, "Parsing.....: " <> message)
       let parsed_message = case message |> shared.message_from_string {
         Ok(parsed_message) -> {
           parsed_message
@@ -110,5 +112,13 @@ fn handle_message(
 }
 
 fn cleanup(state: WebsocketActorState) -> WebsocketActorState {
+  case state.room_subject {
+    Some(room_subject) -> {
+      process.send(room_subject, DisconnectUser(state.ws_subject))
+      WebsocketActorState(..state, room_subject: None)
+    }
+    None -> state
+  }
+
   state
 }

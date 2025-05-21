@@ -1,6 +1,7 @@
 import gleam/dynamic
 import gleam/dynamic/decode
 import gleam/json.{type Json}
+import logging
 
 pub type Message {
   ChatMessage(text: String, author: String)
@@ -26,8 +27,10 @@ fn message_decoder() -> decode.Decoder(Message) {
 pub fn message_from_string(
   json_string: String,
 ) -> Result(Message, List(decode.DecodeError)) {
-  case json.parse(json_string, decode.list(of: decode.dynamic)) {
+  logging.log(logging.Info, " in message from string")
+  case json.parse(json_string, decode.dynamic) {
     Ok(json_value) -> {
+      logging.log(logging.Info, "JJSON IS GOOD")
       let d = dynamic.from(json_value)
       decode.run(d, message_decoder())
     }
