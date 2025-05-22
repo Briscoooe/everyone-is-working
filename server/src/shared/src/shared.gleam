@@ -88,7 +88,7 @@ pub fn message_to_json(msg: Message) -> Json {
   case msg {
     AuthenticationAttempt(user_id, expiry, token) ->
       json.object([
-        #("$", json.string("Authenticate")),
+        #("$", json.string("AuthenticationAttempt")),
         #("user_id", json.string(user_id)),
         #("expiry", json.int(expiry)),
         #("token", json.string(token)),

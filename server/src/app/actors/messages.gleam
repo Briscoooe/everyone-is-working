@@ -6,7 +6,7 @@ pub type CustomWebsocketMessage {
 }
 
 pub type RoomActorMessage {
-  ConnectUser(user_subject: Subject(CustomWebsocketMessage))
+  ConnectUser(user_id: String, user_subject: Subject(CustomWebsocketMessage))
   DisconnectUser(user_subject: Subject(CustomWebsocketMessage))
   SendToAll(message: Message)
 }

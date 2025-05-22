@@ -24,7 +24,7 @@ function gleamListToArray(list: any[]) {
 async function ensureAuthInfo() {
   let authInfo = JSON.parse(localStorage.getItem("auth_info") || "null");
   if (!authInfo) {
-    authInfo = await fetch("/token").then((r) => r.json());
+    authInfo = await fetch("http://localhost:8000/token").then((r) => r.json());
     localStorage.setItem("auth_info", JSON.stringify(authInfo));
   }
   return authInfo;
@@ -45,13 +45,13 @@ const App: Component = () => {
   const handleMouseMove = (event: MouseEvent) => {
     const currentSocket = socket();
     if (currentSocket && currentSocket.readyState <= 1) {
-      // const chatMessage = new MouseMovement(
-      //   event.clientX,
-      //   event.clientY,
-      //   username,
-      // );
-      // const encoded = message_to_string(chatMessage);
-      // currentSocket.send(encoded);
+      const chatMessage = new MouseMovement(
+        event.clientX,
+        event.clientY,
+        username(),
+      );
+      const encoded = message_to_string(chatMessage);
+      currentSocket.send(encoded);
 
       setPosition({ x: event.clientX, y: event.clientY });
     }
@@ -73,17 +73,19 @@ const App: Component = () => {
       ? "ws://127.0.0.1:8000/ws"
       : `wss://${window.location.host}/ws`;
     const newSocket = new WebSocket(url);
-    newSocket.addEventListener("open", async () => {
+    newSocket.addEventListener("open", () => {
       setConnected(true);
-      const authInfo = await ensureAuthInfo();
-      const authMsg = new AuthenticationAttempt(
-        authInfo.user_id,
-        authInfo.expiry,
-        authInfo.token,
-      );
-      setUsername(authInfo.user_id);
-      const encoded = message_to_string(authMsg);
-      newSocket.send(encoded);
+      ensureAuthInfo().then((authInfo) => {
+        console.log("sending");
+        const authMsg = new AuthenticationAttempt(
+          authInfo.user_id,
+          authInfo.expiry,
+          authInfo.token,
+        );
+        setUsername(authInfo.user_id);
+        const encoded = message_to_string(authMsg);
+        newSocket.send(encoded);
+      });
     });
     newSocket.addEventListener("close", onSocketClose);
     newSocket.addEventListener("message", onMessage);

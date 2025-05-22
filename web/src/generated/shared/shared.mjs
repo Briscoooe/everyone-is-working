@@ -184,7 +184,7 @@ export function message_to_json(msg) {
     let token = msg.token;
     return $json.object(
       toList([
-        ["$", $json.string("Authenticate")],
+        ["$", $json.string("AuthenticationAttempt")],
         ["user_id", $json.string(user_id)],
         ["expiry", $json.int(expiry)],
         ["token", $json.string(token)],

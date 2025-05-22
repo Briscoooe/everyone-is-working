@@ -31,8 +31,7 @@ fn handle_message(
   state: RoomActorState,
 ) -> Next(RoomActorMessage, RoomActorState) {
   case message {
-    ConnectUser(user_subject) -> {
-      let username = "user" <> int.to_string(int.random(1000))
+    ConnectUser(username, user_subject) -> {
       let new_participant = #(username, user_subject)
       let new_participants = list.append(state.participants, [new_participant])
       let num_participants = list.length(new_participants)

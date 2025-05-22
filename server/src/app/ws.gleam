@@ -49,8 +49,6 @@ pub fn handle_ws(
           user_id: "",
         )
 
-      process.send(room_subject, ConnectUser(ws_subject))
-
       #(state, Some(new_selector))
     },
     on_close: fn(state: WebsocketActorState) {
@@ -106,6 +104,18 @@ fn handle_message(
                       authenticated: True,
                       user_id: user_id,
                     )
+                  case new_state.room_subject {
+                    Some(room_subject) -> {
+                      process.send(
+                        room_subject,
+                        ConnectUser(user_id, state.ws_subject),
+                      )
+                    }
+                    None -> {
+                      logging.log(logging.Error, "Room subject not found")
+                    }
+                  }
+
                   actor.continue(new_state)
                 }
                 False -> {
