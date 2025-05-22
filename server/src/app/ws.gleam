@@ -1,3 +1,4 @@
+import app/auth
 import gleam/erlang/process.{type Subject, Normal}
 import gleam/function
 import gleam/http/request.{type Request}
@@ -14,13 +15,15 @@ import app/actors/messages.{
   type CustomWebsocketMessage, type RoomActorMessage, ConnectUser,
   DisconnectUser, SendToAll, SendToClient,
 }
-import shared/src/shared.{ChatMessage, MouseMovement}
+import shared/src/shared.{AuthenticationAttempt, ChatMessage, MouseMovement}
 
 type WebsocketActorState {
   WebsocketActorState(
     name: Option(String),
     ws_subject: Subject(CustomWebsocketMessage),
     room_subject: Option(Subject(RoomActorMessage)),
+    authenticated: Bool,
+    user_id: String,
   )
 }
 
@@ -42,6 +45,8 @@ pub fn handle_ws(
           name: None,
           ws_subject: ws_subject,
           room_subject: Some(room_subject),
+          authenticated: False,
+          user_id: "",
         )
 
       process.send(room_subject, ConnectUser(ws_subject))
@@ -63,6 +68,7 @@ fn handle_message(
   message: WebsocketMessage(CustomWebsocketMessage),
 ) -> Next(CustomWebsocketMessage, WebsocketActorState) {
   logging.log(logging.Info, "handle message.....: ")
+
   case message {
     // internal
     Custom(message) -> {
@@ -70,42 +76,82 @@ fn handle_message(
         SendToClient(message) -> {
           let message_json = shared.message_to_string(message)
           let assert Ok(_) = mist.send_text_frame(connection, message_json)
-          state |> actor.continue
+          actor.continue(state)
         }
       }
     }
     // from browser
-    Text(message) -> {
-      logging.log(logging.Info, "Parsing.....: " <> message)
-      let parsed_message = case message |> shared.message_from_string {
-        Ok(parsed_message) -> {
-          parsed_message
-        }
+    Text(text) -> {
+      logging.log(logging.Info, "Parsing.....: " <> text)
+      let parsed_message = case text |> shared.message_from_string {
+        Ok(parsed_message) -> parsed_message
         Error(_) -> {
-          logging.log(logging.Error, "Failed to parse message: " <> message)
-          ChatMessage("Failed to parse message: " <> message, "System")
+          logging.log(logging.Error, "Failed to parse message: " <> text)
+          ChatMessage("Failed to parse message: " <> text, "System")
         }
       }
-      case parsed_message {
-        ChatMessage(_content, _author) -> {
-          {
-            use room_subject <- option.then(state.room_subject)
-            Some(process.send(room_subject, SendToAll(parsed_message)))
+      case state.authenticated {
+        False -> {
+          // Only accept AuthenticationAttempt!
+          case parsed_message {
+            AuthenticationAttempt(user_id, expiry, token) -> {
+              case auth.verify_token(token, user_id, expiry) {
+                True -> {
+                  let _ = mist.send_text_frame(connection, "auth success")
+                  let new_state =
+                    WebsocketActorState(
+                      name: state.name,
+                      ws_subject: state.ws_subject,
+                      room_subject: state.room_subject,
+                      authenticated: True,
+                      user_id: user_id,
+                    )
+                  actor.continue(new_state)
+                }
+                False -> {
+                  logging.log(logging.Error, "Failed to verify token")
+                  let _ = mist.send_text_frame(connection, "auth failed")
+                  cleanup(state)
+                  Stop(Normal)
+                }
+              }
+            }
+            _ -> {
+              logging.log(logging.Error, "Not authenticated")
+              let _ = mist.send_text_frame(connection, "please authenticate")
+              cleanup(state)
+              Stop(Normal)
+            }
           }
         }
-        MouseMovement(_x, _y, _author) -> {
-          use room_subject <- option.then(state.room_subject)
-          Some(process.send(room_subject, SendToAll(parsed_message)))
-        }
-        _ -> {
-          logging.log(
-            logging.Error,
-            "Received message is not a ChatMessage: " <> message,
-          )
-          None
+        True -> {
+          // Authenticated: handle regular messages
+          case parsed_message {
+            ChatMessage(_content, _author) -> {
+              {
+                use room_subject <- option.then(state.room_subject)
+                Some(process.send(room_subject, SendToAll(parsed_message)))
+              }
+              actor.continue(state)
+            }
+            MouseMovement(_x, _y, _author) -> {
+              {
+                use room_subject <- option.then(state.room_subject)
+                Some(process.send(room_subject, SendToAll(parsed_message)))
+              }
+              actor.continue(state)
+            }
+            _ -> {
+              logging.log(
+                logging.Error,
+                "Received message is not a ChatMessage or MouseMovement: "
+                  <> text,
+              )
+              actor.continue(state)
+            }
+          }
         }
       }
-      state |> actor.continue
     }
     _ -> {
       logging.log(logging.Info, "Stopping websocket actor in handle_message")

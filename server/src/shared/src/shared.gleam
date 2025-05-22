@@ -4,6 +4,7 @@ import gleam/json.{type Json}
 import gleam/list
 
 pub type Message {
+  AuthenticationAttempt(user_id: String, expiry: Int, token: String)
   ChatMessage(text: String, author: String)
   MouseMovement(x: Int, y: Int, author: String)
   RoomUpdate(num_participants: Int)
@@ -17,6 +18,12 @@ fn message_decoder() -> decode.Decoder(Message) {
       use text <- decode.field("text", decode.string)
       use author <- decode.field("author", decode.string)
       decode.success(ChatMessage(text, author))
+    }
+    "AuthenticationAttempt" -> {
+      use user_id <- decode.field("user_id", decode.string)
+      use expiry <- decode.field("expiry", decode.int)
+      use token <- decode.field("token", decode.string)
+      decode.success(AuthenticationAttempt(user_id, expiry, token))
     }
     "RoomUpdate" -> {
       use num_participants <- decode.field("num_participants", decode.int)
@@ -79,6 +86,13 @@ pub fn message_from_string(
 
 pub fn message_to_json(msg: Message) -> Json {
   case msg {
+    AuthenticationAttempt(user_id, expiry, token) ->
+      json.object([
+        #("$", json.string("Authenticate")),
+        #("user_id", json.string(user_id)),
+        #("expiry", json.int(expiry)),
+        #("token", json.string(token)),
+      ])
     ChatMessage(text, author) ->
       json.object([
         #("$", json.string("ChatMessage")),
