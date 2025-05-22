@@ -2,38 +2,25 @@ import app/actors/messages.{
   type CustomWebsocketMessage, type RoomActorMessage, ConnectUser,
   DisconnectUser, SendToAll, SendToClient,
 }
-import gleam/dict.{type Dict}
-import gleam/dynamic.{type Dynamic}
-import gleam/dynamic/decode
-import gleam/erlang/process.{type Subject, Normal}
-import gleam/function
-import gleam/http/request.{type Request}
-import gleam/http/response.{type Response}
+import gleam/erlang/process.{type Subject}
 import gleam/int
-import gleam/json.{type DecodeError, type Json}
 import gleam/list
-import gleam/option.{type Option, None, Some}
-import gleam/otp/actor.{type Next, Stop}
-import gleam/result
+import gleam/otp/actor.{type Next}
 import gleam/string
 import logging
-import mist.{
-  type Connection, type ResponseData, type WebsocketConnection,
-  type WebsocketMessage, Custom, Text,
-}
 import shared/src/shared.{type Message, AllCursors, MouseMovement, RoomUpdate}
 
 pub type RoomActorState {
   RoomActorState(
     participants: List(#(String, Subject(CustomWebsocketMessage))),
-    cursors: Dict(String, #(Int, Int)),
+    cursors: List(#(String, #(Int, Int))),
   )
 }
 
 pub fn start() -> Subject(RoomActorMessage) {
   logging.log(logging.Info, "Starting room actor")
 
-  let state = RoomActorState(participants: [], cursors: dict.new())
+  let state = RoomActorState(participants: [], cursors: [])
   let assert Ok(actor) = actor.start(state, handle_message)
 
   actor
@@ -50,7 +37,7 @@ fn handle_message(
       let new_participants = list.append(state.participants, [new_participant])
       let num_participants = list.length(new_participants)
 
-      let new_cursors = dict.insert(state.cursors, username, #(0, 0))
+      let new_cursors = list.append(state.cursors, [#(username, #(0, 0))])
       let new_state =
         RoomActorState(participants: new_participants, cursors: new_cursors)
 
@@ -76,10 +63,11 @@ fn handle_message(
             False -> Error(Nil)
           }
         })
-      // Remove their cursors
+
       let new_cursors =
-        list.fold(removed_names, state.cursors, fn(name, acc) {
-          dict.delete(name, acc)
+        list.filter(state.cursors, fn(pair) {
+          let #(name, _pos) = pair
+          !list.contains(removed_names, name)
         })
 
       let num_participants = list.length(new_participants)
@@ -99,7 +87,7 @@ fn handle_message(
     SendToAll(message) -> {
       case message {
         MouseMovement(x, y, author) -> {
-          let updated_cursors = dict.insert(state.cursors, author, #(x, y))
+          let updated_cursors = list.key_set(state.cursors, author, #(x, y))
           send_to_all(state.participants, AllCursors(updated_cursors))
           RoomActorState(
             participants: state.participants,

@@ -1,4 +1,3 @@
-import gleam/dict
 import gleam/dynamic
 import gleam/dynamic/decode
 import gleam/json.{type Json}
@@ -8,7 +7,7 @@ pub type Message {
   ChatMessage(text: String, author: String)
   MouseMovement(x: Int, y: Int, author: String)
   RoomUpdate(num_participants: Int)
-  AllCursors(cursors: dict.Dict(String, #(Int, Int)))
+  AllCursors(cursors: List(#(String, #(Int, Int))))
 }
 
 fn message_decoder() -> decode.Decoder(Message) {
@@ -32,19 +31,31 @@ fn message_decoder() -> decode.Decoder(Message) {
     "AllCursors" -> {
       use cursors <- decode.field(
         "cursors",
-        decode.dict(
-          decode.string,
-          decode.list(decode.int)
-            |> decode.then(fn(items) {
-              case items {
-                [x, y] -> decode.success(#(x, y))
-                _ ->
-                  decode.failure(
-                    #(0, 0),
-                    "Expected two-element list for cursor position",
-                  )
-              }
-            }),
+        decode.list(
+          decode.list(decode.dynamic)
+          |> decode.then(fn(entry) {
+            case entry {
+              [username_dyn, pos_dyn] ->
+                case decode.run(username_dyn, decode.string) {
+                  Ok(username) ->
+                    case decode.run(pos_dyn, decode.list(decode.int)) {
+                      Ok([x, y]) -> decode.success(#(username, #(x, y)))
+                      _ ->
+                        decode.failure(
+                          #("", #(0, 0)),
+                          "Expected two ints for cursor position",
+                        )
+                    }
+                  _ ->
+                    decode.failure(#("", #(0, 0)), "Expected string username")
+                }
+              _ ->
+                decode.failure(
+                  #("", #(0, 0)),
+                  "Expected [username, [x, y]] tuple",
+                )
+            }
+          }),
         ),
       )
       decode.success(AllCursors(cursors))
@@ -89,18 +100,24 @@ pub fn message_to_json(msg: Message) -> Json {
     AllCursors(cursors) ->
       json.object([
         #("$", json.string("AllCursors")),
-        #("cursors", dict_to_json(cursors)),
+        #(
+          "cursors",
+          json.array(
+            from: list.map(cursors, fn(pair) {
+              let #(user, #(x, y)) = pair
+              json.array(
+                from: [
+                  json.string(user),
+                  json.array(from: [x, y], of: json.int),
+                ],
+                of: fn(x) { x },
+              )
+            }),
+            of: fn(x) { x },
+          ),
+        ),
       ])
   }
-}
-
-fn dict_to_json(cursors: dict.Dict(String, #(Int, Int))) -> Json {
-  dict.to_list(cursors)
-  |> list.map(fn(pair) {
-    let #(k, #(x, y)) = pair
-    #(k, json.array([x, y], of: json.int))
-  })
-  |> json.object
 }
 
 pub fn message_to_string(msg: Message) -> String {

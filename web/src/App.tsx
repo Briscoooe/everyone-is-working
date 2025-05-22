@@ -10,22 +10,14 @@ import {
 } from "./generated/shared/shared.mjs";
 
 // Recursive function to walk a Gleam dict's hamt JSON structure
-function flattenGleamDict(hamt) {
-  if (!hamt) return {};
-
-  // Leaf node (type 0)
-  if (hamt.type === 0) {
-    return { [hamt.k]: hamt.v };
+function gleamListToArray(list) {
+  const arr = [];
+  let node = list;
+  while (node && node.head !== undefined) {
+    arr.push(node.head);
+    node = node.tail;
   }
-  // Branch node (type 2)
-  if (hamt.type === 2 && Array.isArray(hamt.array)) {
-    return hamt.array.reduce((acc, node) => {
-      Object.assign(acc, flattenGleamDict(node));
-      return acc;
-    }, {});
-  }
-  // Shouldn't reach here
-  return {};
+  return arr;
 }
 
 const username = crypto.randomUUID();
@@ -37,8 +29,8 @@ const App: Component = () => {
   const [numParticipants, setNumParticipants] = createSignal<number>(0);
   const [position, setPosition] = createSignal({ x: 0, y: 0 });
   const [allCursors, setAllCursors] = createSignal<
-    Record<string, [number, number]>
-  >({});
+    Array<[string, [number, number]]>
+  >([]);
 
   const handleMouseMove = (event: MouseEvent) => {
     const currentSocket = socket();
@@ -92,10 +84,10 @@ const App: Component = () => {
     const result = message_from_string(event.data);
     const parsedMessage = result["0"];
     if (parsedMessage instanceof AllCursors) {
-      console.log("parsedMessage.cursors", parsedMessage.cursors);
-      const flat = flattenGleamDict(parsedMessage.cursors.root);
-      console.log("flat", flat);
-      setAllCursors(flat);
+      // parsedMessage.cursors is a Gleam List, not a JS array!
+      const asArray = gleamListToArray(parsedMessage.cursors);
+      // Now, convert this array of [user, [x, y]] to a record for easy lookup/render:
+      setAllCursors(asArray);
     } else if (parsedMessage instanceof RoomUpdate) {
       setNumParticipants(parsedMessage.num_participants);
     }
@@ -146,7 +138,7 @@ const App: Component = () => {
       {received().map((r) => (
         <div>{r.text}</div>
       ))}
-      {Object.entries(allCursors()).map(([user, [x, y]]) => (
+      {allCursors().map(([user, [x, y]]) => (
         <div
           style={`
             position: absolute;

@@ -1,5 +1,4 @@
 import * as $json from "../gleam_json/gleam/json.mjs";
-import * as $dict from "../gleam_stdlib/gleam/dict.mjs";
 import * as $dynamic from "../gleam_stdlib/gleam/dynamic.mjs";
 import * as $decode from "../gleam_stdlib/gleam/dynamic/decode.mjs";
 import * as $list from "../gleam_stdlib/gleam/list.mjs";
@@ -86,21 +85,39 @@ function message_decoder() {
       } else if (tag === "AllCursors") {
         return $decode.field(
           "cursors",
-          $decode.dict(
-            $decode.string,
+          $decode.list(
             (() => {
-              let _pipe = $decode.list($decode.int);
+              let _pipe = $decode.list($decode.dynamic);
               return $decode.then$(
                 _pipe,
-                (items) => {
-                  if (items.hasLength(2)) {
-                    let x = items.head;
-                    let y = items.tail.head;
-                    return $decode.success([x, y]);
+                (entry) => {
+                  if (entry.hasLength(2)) {
+                    let username_dyn = entry.head;
+                    let pos_dyn = entry.tail.head;
+                    let $ = $decode.run(username_dyn, $decode.string);
+                    if ($.isOk()) {
+                      let username = $[0];
+                      let $1 = $decode.run(pos_dyn, $decode.list($decode.int));
+                      if ($1.isOk() && $1[0].hasLength(2)) {
+                        let x = $1[0].head;
+                        let y = $1[0].tail.head;
+                        return $decode.success([username, [x, y]]);
+                      } else {
+                        return $decode.failure(
+                          ["", [0, 0]],
+                          "Expected two ints for cursor position",
+                        );
+                      }
+                    } else {
+                      return $decode.failure(
+                        ["", [0, 0]],
+                        "Expected string username",
+                      );
+                    }
                   } else {
                     return $decode.failure(
-                      [0, 0],
-                      "Expected two-element list for cursor position",
+                      ["", [0, 0]],
+                      "Expected [username, [x, y]] tuple",
                     );
                   }
                 },
@@ -127,20 +144,6 @@ export function message_from_string(json_string) {
       toList([new $decode.DecodeError("JSON", "Invalid JSON", toList([]))]),
     );
   }
-}
-
-function dict_to_json(cursors) {
-  let _pipe = $dict.to_list(cursors);
-  let _pipe$1 = $list.map(
-    _pipe,
-    (pair) => {
-      let k = pair[0];
-      let x = pair[1][0];
-      let y = pair[1][1];
-      return [k, $json.array(toList([x, y]), $json.int)];
-    },
-  );
-  return $json.object(_pipe$1);
 }
 
 export function message_to_json(msg) {
@@ -179,7 +182,27 @@ export function message_to_json(msg) {
     return $json.object(
       toList([
         ["$", $json.string("AllCursors")],
-        ["cursors", dict_to_json(cursors)],
+        [
+          "cursors",
+          $json.array(
+            $list.map(
+              cursors,
+              (pair) => {
+                let user = pair[0];
+                let x = pair[1][0];
+                let y = pair[1][1];
+                return $json.array(
+                  toList([
+                    $json.string(user),
+                    $json.array(toList([x, y]), $json.int),
+                  ]),
+                  (x) => { return x; },
+                );
+              },
+            ),
+            (x) => { return x; },
+          ),
+        ],
       ]),
     );
   }
