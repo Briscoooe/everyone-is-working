@@ -65,8 +65,6 @@ fn handle_message(
   connection: WebsocketConnection,
   message: WebsocketMessage(CustomWebsocketMessage),
 ) -> Next(CustomWebsocketMessage, WebsocketActorState) {
-  logging.log(logging.Info, "handle message.....: ")
-
   case message {
     // internal
     Custom(message) -> {
@@ -80,7 +78,6 @@ fn handle_message(
     }
     // from browser
     Text(text) -> {
-      logging.log(logging.Info, "Parsing.....: " <> text)
       let parsed_message = case text |> shared.message_from_string {
         Ok(parsed_message) -> parsed_message
         Error(_) -> {
@@ -164,7 +161,6 @@ fn handle_message(
       }
     }
     _ -> {
-      logging.log(logging.Info, "Stopping websocket actor in handle_message")
       cleanup(state)
       Stop(Normal)
     }

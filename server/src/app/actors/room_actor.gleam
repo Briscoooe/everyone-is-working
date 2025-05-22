@@ -51,7 +51,6 @@ fn handle_message(
       new_state |> actor.continue
     }
     DisconnectUser(user_subject) -> {
-      logging.log(logging.Info, "User DISCONNECTD!!!!")
       let new_participants =
         list.filter(state.participants, fn(p) { p.1 != user_subject })
 
@@ -73,7 +72,6 @@ fn handle_message(
       let num_participants = list.length(new_participants)
       send_to_all(new_participants, RoomUpdate(num_participants))
       send_to_all(new_participants, AllCursors(new_cursors))
-      // 👈
 
       logging.log(
         logging.Info,
@@ -109,13 +107,5 @@ fn send_to_all(
   participants: List(#(String, Subject(CustomWebsocketMessage))),
   message: Message,
 ) {
-  let num_participants = list.length(participants)
-  logging.log(
-    logging.Info,
-    "Sending to "
-      <> num_participants |> int.to_string
-      <> " participants: "
-      <> string.slice(shared.message_to_string(message), 0, 200),
-  )
   list.each(participants, fn(p) { process.send(p.1, SendToClient(message)) })
 }
