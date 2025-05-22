@@ -10,7 +10,7 @@ import {
 } from "./generated/shared/shared.mjs";
 
 // Recursive function to walk a Gleam dict's hamt JSON structure
-function gleamListToArray(list) {
+function gleamListToArray(list: any[]) {
   const arr = [];
   let node = list;
   while (node && node.head !== undefined) {
@@ -20,7 +20,11 @@ function gleamListToArray(list) {
   return arr;
 }
 
-const username = crypto.randomUUID();
+let username = localStorage.getItem("username");
+if (!username) {
+  username = crypto.randomUUID();
+  localStorage.setItem("username", username);
+}
 const App: Component = () => {
   const [connected, setConnected] = createSignal(false);
   const [input, setInput] = createSignal("hello");
@@ -47,14 +51,6 @@ const App: Component = () => {
     }
   };
 
-  onMount(() => {
-    window.addEventListener("mousemove", handleMouseMove);
-
-    onCleanup(() => {
-      window.removeEventListener("mousemove", handleMouseMove);
-    });
-  });
-
   function terminateSocket(socket: WebSocket) {
     socket.close();
     socket.removeEventListener("open", onSocketOpen);
@@ -66,7 +62,7 @@ const App: Component = () => {
 
   function connect() {
     const url = import.meta.env.DEV
-      ? "ws://127.0.0.1:8000/ws" // force 3000 to enable access from vite dev server
+      ? "ws://127.0.0.1:8000/ws"
       : `wss://${window.location.host}/ws`;
     const newSocket = new WebSocket(url);
     newSocket.addEventListener("open", onSocketOpen);
@@ -84,9 +80,7 @@ const App: Component = () => {
     const result = message_from_string(event.data);
     const parsedMessage = result["0"];
     if (parsedMessage instanceof AllCursors) {
-      // parsedMessage.cursors is a Gleam List, not a JS array!
       const asArray = gleamListToArray(parsedMessage.cursors);
-      // Now, convert this array of [user, [x, y]] to a record for easy lookup/render:
       setAllCursors(asArray);
     } else if (parsedMessage instanceof RoomUpdate) {
       setNumParticipants(parsedMessage.num_participants);
@@ -112,14 +106,26 @@ const App: Component = () => {
   };
 
   onMount(() => {
-    connect();
-  });
+    window.addEventListener("mousemove", handleMouseMove);
 
-  onCleanup(() => {
-    const currentSocket = socket();
-    if (currentSocket) {
-      terminateSocket(currentSocket);
-    }
+    const beforeUnloadHandler = (event: BeforeUnloadEvent) => {
+      const currentSocket = socket();
+      if (currentSocket && currentSocket.readyState === WebSocket.OPEN) {
+        currentSocket.close(1000, "Page unload");
+      }
+    };
+    window.addEventListener("beforeunload", beforeUnloadHandler);
+
+    connect();
+
+    onCleanup(() => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("beforeunload", beforeUnloadHandler);
+      const currentSocket = socket();
+      if (currentSocket) {
+        terminateSocket(currentSocket);
+      }
+    });
   });
 
   return (
@@ -157,5 +163,4 @@ const App: Component = () => {
     </div>
   );
 };
-
 export default App;

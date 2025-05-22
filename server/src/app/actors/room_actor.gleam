@@ -52,6 +52,7 @@ fn handle_message(
       new_state |> actor.continue
     }
     DisconnectUser(user_subject) -> {
+      logging.log(logging.Info, "User DISCONNECTD!!!!")
       let new_participants =
         list.filter(state.participants, fn(p) { p.1 != user_subject })
 

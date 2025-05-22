@@ -48,7 +48,11 @@ pub fn handle_ws(
 
       #(state, Some(new_selector))
     },
-    on_close: fn(_) { logging.log(logging.Debug, "Closed") },
+    on_close: fn(state: WebsocketActorState) {
+      logging.log(logging.Debug, "Closed")
+      cleanup(state)
+      Nil
+    },
     handler: handle_message,
   )
 }
