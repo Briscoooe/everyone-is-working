@@ -7,6 +7,7 @@ import {
   AllCursors,
   Message,
   RoomUpdate,
+  AuthenticationAttempt,
 } from "./generated/shared/shared.mjs";
 
 // Recursive function to walk a Gleam dict's hamt JSON structure
@@ -20,11 +21,15 @@ function gleamListToArray(list: any[]) {
   return arr;
 }
 
-let username = localStorage.getItem("username");
-if (!username) {
-  username = crypto.randomUUID();
-  localStorage.setItem("username", username);
+async function ensureAuthInfo() {
+  let authInfo = JSON.parse(localStorage.getItem("auth_info") || "null");
+  if (!authInfo) {
+    authInfo = await fetch("/token").then((r) => r.json());
+    localStorage.setItem("auth_info", JSON.stringify(authInfo));
+  }
+  return authInfo;
 }
+
 const App: Component = () => {
   const [connected, setConnected] = createSignal(false);
   const [input, setInput] = createSignal("hello");
@@ -35,17 +40,18 @@ const App: Component = () => {
   const [allCursors, setAllCursors] = createSignal<
     Array<[string, [number, number]]>
   >([]);
+  const [username, setUsername] = createSignal<string>("");
 
   const handleMouseMove = (event: MouseEvent) => {
     const currentSocket = socket();
     if (currentSocket && currentSocket.readyState <= 1) {
-      const chatMessage = new MouseMovement(
-        event.clientX,
-        event.clientY,
-        username,
-      );
-      const encoded = message_to_string(chatMessage);
-      currentSocket.send(encoded);
+      // const chatMessage = new MouseMovement(
+      //   event.clientX,
+      //   event.clientY,
+      //   username,
+      // );
+      // const encoded = message_to_string(chatMessage);
+      // currentSocket.send(encoded);
 
       setPosition({ x: event.clientX, y: event.clientY });
     }
@@ -53,7 +59,9 @@ const App: Component = () => {
 
   function terminateSocket(socket: WebSocket) {
     socket.close();
-    socket.removeEventListener("open", onSocketOpen);
+    socket.removeEventListener("open", () => {
+      setConnected(false);
+    });
     socket.removeEventListener("close", onSocketClose);
     socket.removeEventListener("message", onMessage);
     socket.removeEventListener("close", reconnect);
@@ -65,7 +73,18 @@ const App: Component = () => {
       ? "ws://127.0.0.1:8000/ws"
       : `wss://${window.location.host}/ws`;
     const newSocket = new WebSocket(url);
-    newSocket.addEventListener("open", onSocketOpen);
+    newSocket.addEventListener("open", async () => {
+      setConnected(true);
+      const authInfo = await ensureAuthInfo();
+      const authMsg = new AuthenticationAttempt(
+        authInfo.user_id,
+        authInfo.expiry,
+        authInfo.token,
+      );
+      setUsername(authInfo.user_id);
+      const encoded = message_to_string(authMsg);
+      newSocket.send(encoded);
+    });
     newSocket.addEventListener("close", onSocketClose);
     newSocket.addEventListener("message", onMessage);
     newSocket.addEventListener("close", reconnect);
@@ -74,7 +93,6 @@ const App: Component = () => {
     return newSocket;
   }
 
-  const onSocketOpen = () => setConnected(true);
   const onSocketClose = () => setConnected(false);
   const onMessage = (event: MessageEvent) => {
     const result = message_from_string(event.data);
@@ -99,7 +117,7 @@ const App: Component = () => {
   const sendMessage = (message: string) => {
     const currentSocket = socket();
     if (currentSocket && currentSocket.readyState <= 1) {
-      const chatMessage = new ChatMessage(message, username);
+      const chatMessage = new ChatMessage(message, username());
       const encoded = message_to_string(chatMessage);
       currentSocket.send(encoded);
     }
@@ -136,7 +154,7 @@ const App: Component = () => {
         X: {position().x}, Y: {position().y}
       </p>
 
-      <header class="text-2xl">{username}</header>
+      <header class="text-2xl">{username()}</header>
       <button onClick={() => setInput("world")}>update</button>
       <button onClick={() => sendMessage("Heartbeat")}>Send Heartbeat</button>
       <button onClick={connect}>connect</button>
@@ -151,12 +169,12 @@ const App: Component = () => {
             left: ${x}px;
             top: ${y}px;
             pointer-events: none;
-            color: ${user === username ? "blue" : "red"};
+            color: ${user === username() ? "blue" : "red"};
             z-index: 1000;
           `}
         >
           <span>
-            {user === username ? "👤" : "🖱️"} {user}
+            {user === username() ? "👤" : "🖱️"} {user}
           </span>
         </div>
       ))}

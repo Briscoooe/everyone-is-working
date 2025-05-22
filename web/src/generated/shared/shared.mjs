@@ -4,6 +4,15 @@ import * as $decode from "../gleam_stdlib/gleam/dynamic/decode.mjs";
 import * as $list from "../gleam_stdlib/gleam/list.mjs";
 import { Error, toList, CustomType as $CustomType } from "./gleam.mjs";
 
+export class AuthenticationAttempt extends $CustomType {
+  constructor(user_id, expiry, token) {
+    super();
+    this.user_id = user_id;
+    this.expiry = expiry;
+    this.token = token;
+  }
+}
+
 export class ChatMessage extends $CustomType {
   constructor(text, author) {
     super();
@@ -50,6 +59,28 @@ function message_decoder() {
               $decode.string,
               (author) => {
                 return $decode.success(new ChatMessage(text, author));
+              },
+            );
+          },
+        );
+      } else if (tag === "AuthenticationAttempt") {
+        return $decode.field(
+          "user_id",
+          $decode.string,
+          (user_id) => {
+            return $decode.field(
+              "expiry",
+              $decode.int,
+              (expiry) => {
+                return $decode.field(
+                  "token",
+                  $decode.string,
+                  (token) => {
+                    return $decode.success(
+                      new AuthenticationAttempt(user_id, expiry, token),
+                    );
+                  },
+                );
               },
             );
           },
@@ -147,7 +178,19 @@ export function message_from_string(json_string) {
 }
 
 export function message_to_json(msg) {
-  if (msg instanceof ChatMessage) {
+  if (msg instanceof AuthenticationAttempt) {
+    let user_id = msg.user_id;
+    let expiry = msg.expiry;
+    let token = msg.token;
+    return $json.object(
+      toList([
+        ["$", $json.string("Authenticate")],
+        ["user_id", $json.string(user_id)],
+        ["expiry", $json.int(expiry)],
+        ["token", $json.string(token)],
+      ]),
+    );
+  } else if (msg instanceof ChatMessage) {
     let text = msg.text;
     let author = msg.author;
     return $json.object(
