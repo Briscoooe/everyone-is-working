@@ -1,4 +1,11 @@
-import { createSignal, onMount, onCleanup, type Component } from "solid-js";
+import {
+  createSignal,
+  onMount,
+  onCleanup,
+  type Component,
+  For,
+} from "solid-js";
+import { createStore } from "solid-js/store";
 import {
   message_to_string,
   message_from_string,
@@ -9,8 +16,57 @@ import {
   RoomUpdate,
   AuthenticationAttempt,
 } from "./generated/shared/shared.mjs";
+import {
+  DragDropProvider,
+  DragDropSensors,
+  createDraggable,
+  createDroppable,
+  DragOverlay,
+  SortableProvider,
+  createSortable,
+  closestCenter,
+  maybeTransformStyle,
+  Id,
+  DragEventHandler,
+  Draggable,
+  Droppable,
+  CollisionDetector,
+} from "@thisbeyond/solid-dnd";
+import Big from "big.js";
 
-// Recursive function to walk a Gleam dict's hamt JSON structure
+export const ORDER_DELTA = 1000;
+
+// Types
+interface Base {
+  id: Id;
+  name: string;
+  type: "board" | "card";
+  order: string;
+  x?: number;
+  y?: number;
+}
+
+interface Board extends Base {
+  type: "board";
+}
+
+interface Card extends Base {
+  type: "card";
+  board?: Id;
+  title: string;
+}
+
+type Entity = Board | Card;
+
+// Utility functions
+const sortByOrder = (entities: Entity[]) => {
+  const sorted = entities.map((item) => ({ order: new Big(item.order), item }));
+  sorted.sort((a, b) => a.order.cmp(b.order));
+  return sorted.map((entry) => entry.item);
+};
+
+const randomString = () => Math.random().toString(36).substring(2, 15);
+
 function gleamListToArray(list: any[]) {
   const arr = [];
   let node = list;
@@ -30,11 +86,110 @@ async function ensureAuthInfo() {
   return authInfo;
 }
 
+// Components
+const DraggableCard = (props: { card: Card }) => {
+  const draggable = createDraggable(props.card.id);
+
+  return (
+    <div
+      use:draggable
+      class="draggable-card bg-white border-2 border-gray-300 p-2 rounded shadow cursor-move"
+      classList={{ "opacity-25": draggable.isActiveDraggable }}
+      style={`
+        position: absolute;
+        left: ${props.card.x || 0}px;
+        top: ${props.card.y || 0}px;
+        width: 120px;
+        min-height: 60px;
+        z-index: 100;
+      `}
+    >
+      <div class="text-sm font-medium">{props.card.title}</div>
+      <div class="text-xs text-gray-500">{props.card.name}</div>
+    </div>
+  );
+};
+
+const SortableCard = (props: { card: Card }) => {
+  const sortable = createSortable(props.card.id, {
+    type: "card",
+    board: props.card.board,
+  });
+
+  return (
+    <div
+      use:sortable
+      class="sortable-card bg-white border border-gray-200 p-2 rounded shadow-sm mb-2"
+      classList={{ "opacity-25": sortable.isActiveDraggable }}
+    >
+      <div class="text-sm font-medium">{props.card.title}</div>
+      <div class="text-xs text-gray-500">{props.card.name}</div>
+    </div>
+  );
+};
+
+const BoardComponent = (props: { board: Board; cards: Card[] }) => {
+  const sortable = createSortable(props.board.id, { type: "board" });
+  const sortedCardIds = () => props.cards.map((card) => card.id);
+
+  return (
+    <div
+      ref={sortable.ref}
+      style={`${maybeTransformStyle(sortable.transform)}
+        position: absolute;
+        left: ${props.board.x || 0}px;
+        top: ${props.board.y || 0}px;
+        width: 200px;
+        min-height: 250px;
+      `}
+      classList={{ "opacity-25": sortable.isActiveDraggable }}
+      class="board bg-gray-50 border-2 border-gray-300 rounded-lg shadow-md"
+    >
+      <div
+        class="board-header bg-blue-100 p-3 rounded-t-lg cursor-move border-b"
+        {...sortable.dragActivators}
+      >
+        <div class="font-semibold text-gray-800">{props.board.name}</div>
+      </div>
+      <div class="board-content p-2 min-h-48">
+        <SortableProvider ids={sortedCardIds()}>
+          <For each={props.cards}>{(card) => <SortableCard card={card} />}</For>
+        </SortableProvider>
+      </div>
+    </div>
+  );
+};
+
+const CardOverlay = (props: { card: Card }) => (
+  <div class="draggable-card bg-white border-2 border-gray-300 p-2 rounded shadow">
+    <div class="text-sm font-medium">{props.card.title}</div>
+    <div class="text-xs text-gray-500">{props.card.name}</div>
+  </div>
+);
+
+const BoardOverlay = (props: { board: Board; cards: Card[] }) => (
+  <div
+    class="board bg-gray-50 border-2 border-gray-300 rounded-lg shadow-md"
+    style="width: 200px;"
+  >
+    <div class="board-header bg-blue-100 p-3 rounded-t-lg border-b">
+      <div class="font-semibold text-gray-800">{props.board.name}</div>
+    </div>
+    <div class="board-content p-2">
+      <For each={props.cards}>{(card) => <CardOverlay card={card} />}</For>
+    </div>
+  </div>
+);
+
 const App: Component = () => {
+  // Store for entities (boards and cards)
+  const [entities, setEntities] = createStore<Record<Id, Entity>>({});
+  let nextOrder = 0;
+  let dragTransform = { x: 0, y: 0 };
+
+  // WebSocket state
   const [connected, setConnected] = createSignal(false);
-  const [input, setInput] = createSignal("hello");
   const [socket, setSocket] = createSignal<WebSocket | null>(null);
-  const [received, setReceived] = createSignal<any[]>([]);
   const [numParticipants, setNumParticipants] = createSignal<number>(0);
   const [position, setPosition] = createSignal({ x: 0, y: 0 });
   const [allCursors, setAllCursors] = createSignal<
@@ -42,7 +197,219 @@ const App: Component = () => {
   >([]);
   const [username, setUsername] = createSignal<string>("");
 
+  const getNextOrder = () => {
+    nextOrder += ORDER_DELTA;
+    return nextOrder.toString();
+  };
+
+  const addBoard = (name: string, x: number, y: number) => {
+    const id = crypto.randomUUID();
+    setEntities(id, {
+      id,
+      name,
+      type: "board",
+      order: getNextOrder(),
+      x,
+      y,
+    });
+  };
+
+  const addCard = (title: string, x: number, y: number, board?: Id) => {
+    const id = crypto.randomUUID();
+    setEntities(id, {
+      id,
+      name: randomString(),
+      title,
+      type: "card",
+      order: getNextOrder(),
+      x: board ? undefined : x,
+      y: board ? undefined : y,
+      board,
+    });
+  };
+
+  // Get boards and cards
+  const boards = () =>
+    sortByOrder(
+      Object.values(entities).filter((item) => item.type === "board"),
+    ) as Board[];
+
+  const boardIds = () => boards().map((board) => board.id);
+
+  const freeCards = () =>
+    Object.values(entities).filter(
+      (entity) => entity.type === "card" && !entity.board,
+    ) as Card[];
+
+  const boardCards = (boardId: Id) =>
+    sortByOrder(
+      Object.values(entities).filter(
+        (entity) => entity.type === "card" && entity.board === boardId,
+      ),
+    ) as Card[];
+
+  const boardCardIds = (boardId: Id) =>
+    boardCards(boardId).map((card) => card.id);
+
+  const boardCardOrders = (boardId: Id) =>
+    boardCards(boardId).map((card) => card.order);
+
+  const isSortableBoard = (sortable: Draggable | Droppable) =>
+    sortable.data.type === "board";
+
+  // Collision detection
+  const closestEntity: CollisionDetector = (draggable, droppables, context) => {
+    const closestBoard = closestCenter(
+      draggable,
+      droppables.filter((droppable) => isSortableBoard(droppable)),
+      context,
+    );
+
+    if (isSortableBoard(draggable)) {
+      return closestBoard;
+    } else if (closestBoard) {
+      const closestCard = closestCenter(
+        draggable,
+        droppables.filter(
+          (droppable) =>
+            !isSortableBoard(droppable) &&
+            droppable.data.board === closestBoard.id,
+        ),
+        context,
+      );
+
+      if (!closestCard) {
+        return closestBoard;
+      }
+
+      const changingBoard = draggable.data.board !== closestBoard.id;
+      if (changingBoard) {
+        const belowLastCard =
+          boardCardIds(closestBoard.id).at(-1) === closestCard.id &&
+          draggable.transformed.center.y > closestCard.transformed.center.y;
+
+        if (belowLastCard) return closestBoard;
+      }
+
+      return closestCard;
+    }
+  };
+
+  // Move function for sortable items
+  const move = (
+    draggable: Draggable,
+    droppable: Droppable,
+    onlyWhenChangingBoard = true,
+  ) => {
+    if (!draggable || !droppable) return;
+
+    const draggableIsBoard = isSortableBoard(draggable);
+    const droppableIsBoard = isSortableBoard(droppable);
+
+    const draggableBoardId = draggableIsBoard
+      ? draggable.id
+      : draggable.data.board;
+
+    const droppableBoardId = droppableIsBoard
+      ? droppable.id
+      : droppable.data.board;
+
+    if (
+      onlyWhenChangingBoard &&
+      (draggableIsBoard || draggableBoardId === droppableBoardId)
+    ) {
+      return;
+    }
+
+    let ids, orders, order;
+
+    if (draggableIsBoard) {
+      ids = boardIds();
+      orders = boards().map((board) => board.order);
+    } else {
+      ids = boardCardIds(droppableBoardId);
+      orders = boardCardOrders(droppableBoardId);
+    }
+
+    if (droppableIsBoard && !draggableIsBoard) {
+      order = new Big(orders.at(-1) ?? -ORDER_DELTA).plus(ORDER_DELTA).round();
+    } else {
+      const draggableIndex = ids.indexOf(draggable.id);
+      const droppableIndex = ids.indexOf(droppable.id);
+      if (draggableIndex !== droppableIndex) {
+        let orderAfter, orderBefore;
+        if (draggableIndex === -1 || draggableIndex > droppableIndex) {
+          orderBefore = new Big(orders[droppableIndex]);
+          orderAfter = new Big(
+            orders[droppableIndex - 1] ?? orderBefore.minus(ORDER_DELTA * 2),
+          );
+        } else {
+          orderAfter = new Big(orders[droppableIndex]);
+          orderBefore = new Big(
+            orders[droppableIndex + 1] ?? orderAfter.plus(ORDER_DELTA * 2),
+          );
+        }
+
+        if (orderAfter !== undefined && orderBefore !== undefined) {
+          order = orderAfter.plus(orderBefore).div(2.0);
+          const rounded = order.round();
+          if (rounded.gt(orderAfter) && rounded.lt(orderBefore)) {
+            order = rounded;
+          }
+        }
+      }
+    }
+
+    if (order !== undefined) {
+      setEntities(draggable.id, (entity) => ({
+        ...entity,
+        order: order.toString(),
+        board: droppableBoardId,
+        x: undefined,
+        y: undefined,
+      }));
+    }
+  };
+
+  // Drag handlers
+  const onDragMove: DragEventHandler = ({ overlay }) => {
+    if (overlay) {
+      dragTransform = { ...overlay.transform };
+    }
+  };
+
+  const onDragOver: DragEventHandler = ({ draggable, droppable }) => {
+    if (draggable.data && droppable && droppable.data) {
+      move(draggable, droppable);
+    }
+  };
+
+  const onDragEnd: DragEventHandler = ({ draggable, droppable }) => {
+    const entity = entities[draggable.id];
+
+    if (droppable && droppable.data) {
+      move(draggable, droppable, false);
+    } else if (
+      entity &&
+      ((entity.type === "card" && !entity.board) || entity.type === "board")
+    ) {
+      const node = draggable.node;
+      const newX = node.offsetLeft + dragTransform.x;
+      const newY = node.offsetTop + dragTransform.y;
+
+      setEntities(draggable.id, (entity) => ({
+        ...entity,
+        x: newX,
+        y: newY,
+      }));
+    }
+
+    dragTransform = { x: 0, y: 0 };
+  };
+
+  // WebSocket functions
   const handleMouseMove = (event: MouseEvent) => {
+    setPosition({ x: event.clientX, y: event.clientY });
     const currentSocket = socket();
     if (currentSocket && currentSocket.readyState <= 1) {
       const chatMessage = new MouseMovement(
@@ -52,8 +419,6 @@ const App: Component = () => {
       );
       const encoded = message_to_string(chatMessage);
       currentSocket.send(encoded);
-
-      setPosition({ x: event.clientX, y: event.clientY });
     }
   };
 
@@ -149,38 +514,126 @@ const App: Component = () => {
   });
 
   return (
-    <div class="flex flex-col gap-4 items-center">
-      <h1 class="text-4xl font-bold">{numParticipants()}</h1>
-      <h1>Mouse Position</h1>
-      <p>
-        X: {position().x}, Y: {position().y}
-      </p>
-
-      <header class="text-2xl">{username()}</header>
-      <button onClick={() => setInput("world")}>update</button>
-      <button onClick={() => sendMessage("Heartbeat")}>Send Heartbeat</button>
-      <button onClick={connect}>connect</button>
-      <div>Connection status: {connected() ? "Connected" : "Disconnected"}</div>
-      {received().map((r) => (
-        <div>{r.text}</div>
-      ))}
-      {allCursors().map(([user, [x, y]]) => (
-        <div
-          style={`
-            position: absolute;
-            left: ${x}px;
-            top: ${y}px;
-            pointer-events: none;
-            color: ${user === username() ? "blue" : "red"};
-            z-index: 1000;
-          `}
-        >
-          <span>
-            {user === username() ? "👤" : "🖱️"} {user}
-          </span>
+    <DragDropProvider
+      onDragMove={onDragMove}
+      onDragOver={onDragOver}
+      onDragEnd={onDragEnd}
+      collisionDetector={closestEntity}
+    >
+      <DragDropSensors />
+      <div class="flex flex-col gap-4 items-center relative min-h-screen">
+        <div class="fixed top-4 left-4 z-50 bg-white p-4 rounded shadow-lg border">
+          <h1 class="text-2xl font-bold mb-2">
+            Room size: {numParticipants()}
+          </h1>
+          <div class="space-y-2">
+            <div class="text-sm">
+              Mouse X: {position().x}, Y: {position().y}
+            </div>
+            <button
+              class="bg-yellow-300 border-2 p-2 rounded mr-2"
+              onClick={() =>
+                addCard(randomString(), position().x, position().y)
+              }
+            >
+              Add Free Card
+            </button>
+            <button
+              class="bg-purple-300 border-2 p-2 rounded"
+              onClick={() =>
+                addBoard(
+                  `Board ${boards().length + 1}`,
+                  position().x,
+                  position().y,
+                )
+              }
+            >
+              Add Board
+            </button>
+            <div class="text-sm">
+              Cards:{" "}
+              {Object.values(entities).filter((e) => e.type === "card").length}
+            </div>
+            <div class="text-sm">Boards: {boards().length}</div>
+            <div class="text-sm font-medium">{username()}</div>
+            <button
+              class="bg-green-200 p-2 border-2 rounded block w-full"
+              onClick={() => sendMessage("Heartbeat")}
+            >
+              Send Heartbeat
+            </button>
+            <button
+              class="bg-blue-200 p-2 border-2 rounded block w-full"
+              onClick={connect}
+            >
+              Connect
+            </button>
+            <div class="text-sm">
+              Connection:{" "}
+              {connected() ? (
+                <span class="text-green-500">connected</span>
+              ) : (
+                <span class="text-red-500">disconnected</span>
+              )}
+            </div>
+          </div>
         </div>
-      ))}
-    </div>
+
+        <div
+          class="w-full h-full relative"
+          style="min-height: 100vh; padding-top: 200px;"
+        >
+          {/* Cursor indicators */}
+          {allCursors().map(([user, [x, y]]) => (
+            <div
+              style={`
+                position: absolute;
+                left: ${x}px;
+                top: ${y}px;
+                pointer-events: none;
+                color: ${user === username() ? "blue" : "red"};
+                z-index: 1000;
+              `}
+            >
+              <span>
+                {user === username() ? "👤" : "🖱️"} {user}
+              </span>
+            </div>
+          ))}
+
+          {/* Boards */}
+          <SortableProvider ids={boardIds()}>
+            <For each={boards()}>
+              {(board) => (
+                <BoardComponent board={board} cards={boardCards(board.id)} />
+              )}
+            </For>
+          </SortableProvider>
+
+          {/* Free-floating cards */}
+          <For each={freeCards()}>
+            {(card) => <DraggableCard card={card} />}
+          </For>
+        </div>
+
+        <DragOverlay>
+          {(draggable) => {
+            const entity = entities[draggable.id];
+            return entity ? (
+              entity.type === "board" ? (
+                <BoardOverlay
+                  board={entity as Board}
+                  cards={boardCards(entity.id)}
+                />
+              ) : (
+                <CardOverlay card={entity as Card} />
+              )
+            ) : null;
+          }}
+        </DragOverlay>
+      </div>
+    </DragDropProvider>
   );
 };
+
 export default App;
