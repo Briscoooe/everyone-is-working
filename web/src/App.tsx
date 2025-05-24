@@ -257,17 +257,37 @@ const App: Component = () => {
   const isSortableBoard = (sortable: Draggable | Droppable) =>
     sortable.data.type === "board";
 
+  // Distance calculation helper
+  const getDistance = (
+    point1: { x: number; y: number },
+    point2: { x: number; y: number },
+  ) => {
+    const dx = point1.x - point2.x;
+    const dy = point1.y - point2.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  };
+
   // Collision detection
   const closestEntity: CollisionDetector = (draggable, droppables, context) => {
-    const closestBoard = closestCenter(
-      draggable,
-      droppables.filter((droppable) => isSortableBoard(droppable)),
-      context,
+    const boardDroppables = droppables.filter((droppable) =>
+      isSortableBoard(droppable),
     );
+    const closestBoard = closestCenter(draggable, boardDroppables, context);
 
     if (isSortableBoard(draggable)) {
       return closestBoard;
     } else if (closestBoard) {
+      // Check if the draggable is actually close enough to the board to snap
+      const draggableCenter = draggable.transformed.center;
+      const boardCenter = closestBoard.transformed.center;
+      const distance = getDistance(draggableCenter, boardCenter);
+
+      // Only snap if within reasonable distance (adjust this threshold as needed)
+      const snapThreshold = 150;
+      if (distance > snapThreshold) {
+        return null; // Don't snap to board if too far away
+      }
+
       const closestCard = closestCenter(
         draggable,
         droppables.filter(
@@ -293,6 +313,8 @@ const App: Component = () => {
 
       return closestCard;
     }
+
+    return null;
   };
 
   // Move function for sortable items
