@@ -129,26 +129,25 @@ const SortableCard = (props: { card: Card }) => {
 };
 
 const BoardComponent = (props: { board: Board; cards: Card[] }) => {
-  const sortable = createSortable(props.board.id, { type: "board" });
+  const draggable = createDraggable(props.board.id, { type: "board" });
+  const droppable = createDroppable(props.board.id, { type: "board" });
   const sortedCardIds = () => props.cards.map((card) => card.id);
 
   return (
     <div
-      ref={sortable.ref}
-      style={`${maybeTransformStyle(sortable.transform)}
+      use:draggable
+      use:droppable
+      style={`
         position: absolute;
         left: ${props.board.x || 0}px;
         top: ${props.board.y || 0}px;
         width: 200px;
         min-height: 250px;
       `}
-      classList={{ "opacity-25": sortable.isActiveDraggable }}
+      classList={{ "opacity-25": draggable.isActiveDraggable }}
       class="board bg-gray-50 border-2 border-gray-300 rounded-lg shadow-md"
     >
-      <div
-        class="board-header bg-blue-100 p-3 rounded-t-lg cursor-move border-b"
-        {...sortable.dragActivators}
-      >
+      <div class="board-header bg-blue-100 p-3 rounded-t-lg cursor-move border-b">
         <div class="font-semibold text-gray-800">{props.board.name}</div>
       </div>
       <div class="board-content p-2 min-h-48">
@@ -269,13 +268,15 @@ const App: Component = () => {
 
   // Collision detection
   const closestEntity: CollisionDetector = (draggable, droppables, context) => {
-    const boardDroppables = droppables.filter((droppable) =>
-      isSortableBoard(droppable),
+    const closestBoard = closestCenter(
+      draggable,
+      droppables.filter((droppable) => isSortableBoard(droppable)),
+      context,
     );
-    const closestBoard = closestCenter(draggable, boardDroppables, context);
 
     if (isSortableBoard(draggable)) {
-      return closestBoard;
+      // Boards are now draggable, not sortable, so they won't have collision detection
+      return null;
     } else if (closestBoard) {
       // Check if the draggable is actually close enough to the board to snap
       const draggableCenter = draggable.transformed.center;
@@ -624,13 +625,11 @@ const App: Component = () => {
           ))}
 
           {/* Boards */}
-          <SortableProvider ids={boardIds()}>
-            <For each={boards()}>
-              {(board) => (
-                <BoardComponent board={board} cards={boardCards(board.id)} />
-              )}
-            </For>
-          </SortableProvider>
+          <For each={boards()}>
+            {(board) => (
+              <BoardComponent board={board} cards={boardCards(board.id)} />
+            )}
+          </For>
 
           {/* Free-floating cards */}
           <For each={freeCards()}>
