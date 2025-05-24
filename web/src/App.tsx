@@ -437,8 +437,19 @@ const App: Component = () => {
       ((entity.type === "card" && !entity.board) || entity.type === "board")
     ) {
       const node = draggable.node;
-      const newX = node.offsetLeft + dragTransform.x;
-      const newY = node.offsetTop + dragTransform.y;
+      let newX, newY;
+
+      if (entity.type === "board") {
+        // For boards, use the current position plus the drag offset
+        const currentX = entity.x || 0;
+        const currentY = entity.y || 0;
+        newX = currentX + dragTransform.x;
+        newY = currentY + dragTransform.y;
+      } else {
+        // For cards, use the original calculation
+        newX = node.offsetLeft + dragTransform.x;
+        newY = node.offsetTop + dragTransform.y;
+      }
 
       setEntities(draggable.id, (entity) => ({
         ...entity,
