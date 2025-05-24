@@ -135,8 +135,6 @@ const BoardComponent = (props: { board: Board; cards: Card[] }) => {
 
   return (
     <div
-      use:draggable
-      use:droppable
       style={`
         position: absolute;
         left: ${props.board.x || 0}px;
@@ -147,13 +145,23 @@ const BoardComponent = (props: { board: Board; cards: Card[] }) => {
       classList={{ "opacity-25": draggable.isActiveDraggable }}
       class="board bg-gray-50 border-2 border-gray-300 rounded-lg shadow-md"
     >
-      <div class="board-header bg-blue-100 p-3 rounded-t-lg cursor-move border-b">
+      <div
+        use:draggable
+        use:droppable
+        class="board-header bg-blue-100 p-3 rounded-t-lg cursor-move border-b"
+      >
         <div class="font-semibold text-gray-800">{props.board.name}</div>
       </div>
-      <div class="board-content p-2 min-h-48">
+      <div class="board-content p-2 min-h-48 relative">
         <SortableProvider ids={sortedCardIds()}>
           <For each={props.cards}>{(card) => <SortableCard card={card} />}</For>
         </SortableProvider>
+        {/* Empty drop zone at the bottom of cards */}
+        <div
+          use:droppable
+          class="absolute bottom-0 left-0 right-0 h-12 pointer-events-auto"
+          style="min-height: 48px;"
+        />
       </div>
     </div>
   );
@@ -254,7 +262,13 @@ const App: Component = () => {
     boardCards(boardId).map((card) => card.order);
 
   const isSortableBoard = (sortable: Draggable | Droppable) =>
-    sortable.data.type === "board";
+    sortable.data?.type === "board";
+
+  const isDraggableCard = (draggable: Draggable) =>
+    draggable.data?.type === "card" || !draggable.data?.type;
+
+  const isSortableCard = (draggable: Draggable) =>
+    draggable.data?.type === "card" && draggable.data?.board;
 
   // Distance calculation helper
   const getDistance = (
@@ -274,10 +288,15 @@ const App: Component = () => {
       context,
     );
 
+    // If dragging a board, don't snap to anything (allow free movement)
     if (isSortableBoard(draggable)) {
-      // Boards are now draggable, not sortable, so they won't have collision detection
       return null;
-    } else if (closestBoard) {
+    }
+    // If dragging any type of card (free or sortable), check for board snapping
+    else if (
+      (isDraggableCard(draggable) || isSortableCard(draggable)) &&
+      closestBoard
+    ) {
       // Check if the draggable is actually close enough to the board to snap
       const draggableCenter = draggable.transformed.center;
       const boardCenter = closestBoard.transformed.center;
@@ -294,7 +313,7 @@ const App: Component = () => {
         droppables.filter(
           (droppable) =>
             !isSortableBoard(droppable) &&
-            droppable.data.board === closestBoard.id,
+            droppable.data?.board === closestBoard.id,
         ),
         context,
       );
@@ -303,7 +322,8 @@ const App: Component = () => {
         return closestBoard;
       }
 
-      const changingBoard = draggable.data.board !== closestBoard.id;
+      const draggableBoardId = draggable.data?.board;
+      const changingBoard = draggableBoardId !== closestBoard.id;
       if (changingBoard) {
         const belowLastCard =
           boardCardIds(closestBoard.id).at(-1) === closestCard.id &&
