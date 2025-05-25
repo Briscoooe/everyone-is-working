@@ -40,14 +40,19 @@ export const ORDER_DELTA = 1000;
 interface Base {
   id: Id;
   name: string;
-  type: "board" | "card";
+  type: "section" | "board" | "card";
   order: string;
   x?: number;
   y?: number;
 }
 
+interface Section extends Base {
+  type: "section";
+}
+
 interface Board extends Base {
   type: "board";
+  section?: Id;
 }
 
 interface Card extends Base {
@@ -56,7 +61,7 @@ interface Card extends Base {
   title: string;
 }
 
-type Entity = Board | Card;
+type Entity = Section | Board | Card;
 
 // Utility functions
 const sortByOrder = (entities: Entity[]) => {
@@ -129,7 +134,10 @@ const SortableCard = (props: { card: Card }) => {
 };
 
 const BoardComponent = (props: { board: Board; cards: Card[] }) => {
-  const draggable = createDraggable(props.board.id, { type: "board" });
+  const draggable = createDraggable(props.board.id, {
+    type: "board",
+    section: props.board.section,
+  });
   const droppable = createDroppable(props.board.id, { type: "board" });
   const sortedCardIds = () => props.cards.map((card) => card.id);
 
@@ -167,6 +175,83 @@ const BoardComponent = (props: { board: Board; cards: Card[] }) => {
   );
 };
 
+const SortableBoard = (props: { board: Board; cards: Card[] }) => {
+  const sortable = createSortable(props.board.id, {
+    type: "board",
+    section: props.board.section,
+  });
+  const droppable = createDroppable(props.board.id, { type: "board" });
+  const sortedCardIds = () => props.cards.map((card) => card.id);
+
+  return (
+    <div
+      use:sortable
+      use:droppable
+      class="sortable-board bg-gray-50 border-2 border-gray-300 rounded-lg shadow-md mb-4"
+      classList={{ "opacity-25": sortable.isActiveDraggable }}
+      style="width: 200px; min-height: 250px;"
+    >
+      <div class="board-header bg-blue-100 p-3 rounded-t-lg cursor-move border-b">
+        <div class="font-semibold text-gray-800">{props.board.name}</div>
+      </div>
+      <div class="board-content p-2 min-h-48 relative">
+        <SortableProvider ids={sortedCardIds()}>
+          <For each={props.cards}>{(card) => <SortableCard card={card} />}</For>
+        </SortableProvider>
+      </div>
+    </div>
+  );
+};
+
+const SectionComponent = (props: {
+  section: Section;
+  boards: Board[];
+  getCards: (boardId: Id) => Card[];
+}) => {
+  const draggable = createDraggable(props.section.id, { type: "section" });
+  const droppable = createDroppable(props.section.id, { type: "section" });
+  const sortedBoardIds = () => props.boards.map((board) => board.id);
+
+  return (
+    <div
+      style={`
+        position: absolute;
+        left: ${props.section.x || 0}px;
+        top: ${props.section.y || 0}px;
+        width: 250px;
+        min-height: 400px;
+      `}
+      classList={{ "opacity-25": draggable.isActiveDraggable }}
+      class="section bg-purple-50 border-2 border-purple-300 rounded-lg shadow-lg p-4"
+    >
+      <div
+        use:draggable
+        use:droppable
+        class="section-header bg-purple-200 p-3 rounded-lg cursor-move border-b mb-4"
+      >
+        <div class="font-bold text-purple-900 text-lg">
+          {props.section.name}
+        </div>
+      </div>
+      <div class="section-content min-h-64 relative">
+        <SortableProvider ids={sortedBoardIds()}>
+          <For each={props.boards}>
+            {(board) => (
+              <SortableBoard board={board} cards={props.getCards(board.id)} />
+            )}
+          </For>
+        </SortableProvider>
+        {/* Empty drop zone at the bottom of boards */}
+        <div
+          use:droppable
+          class="absolute bottom-0 left-0 right-0 h-12 pointer-events-auto"
+          style="min-height: 48px;"
+        />
+      </div>
+    </div>
+  );
+};
+
 const CardOverlay = (props: { card: Card }) => (
   <div class="draggable-card bg-white border-2 border-gray-300 p-2 rounded shadow">
     <div class="text-sm font-medium">{props.card.title}</div>
@@ -188,8 +273,30 @@ const BoardOverlay = (props: { board: Board; cards: Card[] }) => (
   </div>
 );
 
+const SectionOverlay = (props: {
+  section: Section;
+  boards: Board[];
+  getCards: (boardId: Id) => Card[];
+}) => (
+  <div
+    class="section bg-purple-50 border-2 border-purple-300 rounded-lg shadow-lg p-4"
+    style="width: 250px;"
+  >
+    <div class="section-header bg-purple-200 p-3 rounded-lg border-b mb-4">
+      <div class="font-bold text-purple-900 text-lg">{props.section.name}</div>
+    </div>
+    <div class="section-content">
+      <For each={props.boards}>
+        {(board) => (
+          <BoardOverlay board={board} cards={props.getCards(board.id)} />
+        )}
+      </For>
+    </div>
+  </div>
+);
+
 const App: Component = () => {
-  // Store for entities (boards and cards)
+  // Store for entities (sections, boards and cards)
   const [entities, setEntities] = createStore<Record<Id, Entity>>({});
   let nextOrder = 0;
   let dragTransform = { x: 0, y: 0 };
@@ -209,15 +316,28 @@ const App: Component = () => {
     return nextOrder.toString();
   };
 
-  const addBoard = (name: string, x: number, y: number) => {
+  const addSection = (name: string, x: number, y: number) => {
+    const id = crypto.randomUUID();
+    setEntities(id, {
+      id,
+      name,
+      type: "section",
+      order: getNextOrder(),
+      x,
+      y,
+    });
+  };
+
+  const addBoard = (name: string, x: number, y: number, section?: Id) => {
     const id = crypto.randomUUID();
     setEntities(id, {
       id,
       name,
       type: "board",
       order: getNextOrder(),
-      x,
-      y,
+      x: section ? undefined : x,
+      y: section ? undefined : y,
+      section,
     });
   };
 
@@ -235,13 +355,38 @@ const App: Component = () => {
     });
   };
 
-  // Get boards and cards
+  // Get sections, boards and cards
+  const sections = () =>
+    sortByOrder(
+      Object.values(entities).filter((item) => item.type === "section"),
+    ) as Section[];
+
+  const sectionIds = () => sections().map((section) => section.id);
+
   const boards = () =>
     sortByOrder(
       Object.values(entities).filter((item) => item.type === "board"),
     ) as Board[];
 
   const boardIds = () => boards().map((board) => board.id);
+
+  const freeBoards = () =>
+    Object.values(entities).filter(
+      (entity) => entity.type === "board" && !entity.section,
+    ) as Board[];
+
+  const sectionBoards = (sectionId: Id) =>
+    sortByOrder(
+      Object.values(entities).filter(
+        (entity) => entity.type === "board" && entity.section === sectionId,
+      ),
+    ) as Board[];
+
+  const sectionBoardIds = (sectionId: Id) =>
+    sectionBoards(sectionId).map((board) => board.id);
+
+  const sectionBoardOrders = (sectionId: Id) =>
+    sectionBoards(sectionId).map((board) => board.order);
 
   const freeCards = () =>
     Object.values(entities).filter(
@@ -260,6 +405,9 @@ const App: Component = () => {
 
   const boardCardOrders = (boardId: Id) =>
     boardCards(boardId).map((card) => card.order);
+
+  const isSortableSection = (sortable: Draggable | Droppable) =>
+    sortable.data?.type === "section";
 
   const isSortableBoard = (sortable: Draggable | Droppable) =>
     sortable.data?.type === "board";
@@ -282,57 +430,101 @@ const App: Component = () => {
 
   // Collision detection
   const closestEntity: CollisionDetector = (draggable, droppables, context) => {
-    const closestBoard = closestCenter(
-      draggable,
-      droppables.filter((droppable) => isSortableBoard(droppable)),
-      context,
-    );
-
-    // If dragging a board, don't snap to anything (allow free movement)
-    if (isSortableBoard(draggable)) {
+    // If dragging a section, don't snap to anything (allow free movement)
+    if (isSortableSection(draggable)) {
       return null;
     }
-    // If dragging any type of card (free or sortable), check for board snapping
-    else if (
-      (isDraggableCard(draggable) || isSortableCard(draggable)) &&
-      closestBoard
-    ) {
-      // Check if the draggable is actually close enough to the board to snap
-      const draggableCenter = draggable.transformed.center;
-      const boardCenter = closestBoard.transformed.center;
-      const distance = getDistance(draggableCenter, boardCenter);
 
-      // Only snap if within reasonable distance (adjust this threshold as needed)
-      const snapThreshold = 150;
-      if (distance > snapThreshold) {
-        return null; // Don't snap to board if too far away
-      }
-
-      const closestCard = closestCenter(
+    // If dragging a board, check for section snapping
+    if (isSortableBoard(draggable)) {
+      const closestSection = closestCenter(
         draggable,
-        droppables.filter(
-          (droppable) =>
-            !isSortableBoard(droppable) &&
-            droppable.data?.board === closestBoard.id,
-        ),
+        droppables.filter((droppable) => isSortableSection(droppable)),
         context,
       );
 
-      if (!closestCard) {
+      if (closestSection) {
+        const draggableCenter = draggable.transformed.center;
+        const sectionCenter = closestSection.transformed.center;
+        const distance = getDistance(draggableCenter, sectionCenter);
+
+        const snapThreshold = 200;
+        if (distance > snapThreshold) {
+          return null;
+        }
+
+        const closestBoard = closestCenter(
+          draggable,
+          droppables.filter(
+            (droppable) =>
+              isSortableBoard(droppable) &&
+              droppable.data?.section === closestSection.id,
+          ),
+          context,
+        );
+
+        if (!closestBoard) {
+          return closestSection;
+        }
+
+        const draggableSectionId = draggable.data?.section;
+        const changingSection = draggableSectionId !== closestSection.id;
+        if (changingSection) {
+          const belowLastBoard =
+            sectionBoardIds(closestSection.id).at(-1) === closestBoard.id &&
+            draggable.transformed.center.y > closestBoard.transformed.center.y;
+
+          if (belowLastBoard) return closestSection;
+        }
+
         return closestBoard;
       }
+    }
 
-      const draggableBoardId = draggable.data?.board;
-      const changingBoard = draggableBoardId !== closestBoard.id;
-      if (changingBoard) {
-        const belowLastCard =
-          boardCardIds(closestBoard.id).at(-1) === closestCard.id &&
-          draggable.transformed.center.y > closestCard.transformed.center.y;
+    // If dragging a card, check for board snapping
+    if (isDraggableCard(draggable) || isSortableCard(draggable)) {
+      const closestBoard = closestCenter(
+        draggable,
+        droppables.filter((droppable) => isSortableBoard(droppable)),
+        context,
+      );
 
-        if (belowLastCard) return closestBoard;
+      if (closestBoard) {
+        const draggableCenter = draggable.transformed.center;
+        const boardCenter = closestBoard.transformed.center;
+        const distance = getDistance(draggableCenter, boardCenter);
+
+        const snapThreshold = 150;
+        if (distance > snapThreshold) {
+          return null;
+        }
+
+        const closestCard = closestCenter(
+          draggable,
+          droppables.filter(
+            (droppable) =>
+              !isSortableBoard(droppable) &&
+              droppable.data?.board === closestBoard.id,
+          ),
+          context,
+        );
+
+        if (!closestCard) {
+          return closestBoard;
+        }
+
+        const draggableBoardId = draggable.data?.board;
+        const changingBoard = draggableBoardId !== closestBoard.id;
+        if (changingBoard) {
+          const belowLastCard =
+            boardCardIds(closestBoard.id).at(-1) === closestCard.id &&
+            draggable.transformed.center.y > closestCard.transformed.center.y;
+
+          if (belowLastCard) return closestBoard;
+        }
+
+        return closestCard;
       }
-
-      return closestCard;
     }
 
     return null;
@@ -346,12 +538,22 @@ const App: Component = () => {
   ) => {
     if (!draggable || !droppable) return;
 
+    const draggableIsSection = isSortableSection(draggable);
     const draggableIsBoard = isSortableBoard(draggable);
+    const droppableIsSection = isSortableSection(droppable);
     const droppableIsBoard = isSortableBoard(droppable);
+
+    const draggableSectionId = draggableIsSection
+      ? draggable.id
+      : draggable.data.section;
 
     const draggableBoardId = draggableIsBoard
       ? draggable.id
       : draggable.data.board;
+
+    const droppableSectionId = droppableIsSection
+      ? droppable.id
+      : droppable.data.section;
 
     const droppableBoardId = droppableIsBoard
       ? droppable.id
@@ -359,22 +561,28 @@ const App: Component = () => {
 
     if (
       onlyWhenChangingBoard &&
-      (draggableIsBoard || draggableBoardId === droppableBoardId)
+      ((draggableIsBoard && draggableSectionId === droppableSectionId) ||
+        (!draggableIsBoard && draggableBoardId === droppableBoardId))
     ) {
       return;
     }
 
     let ids, orders, order;
 
-    if (draggableIsBoard) {
-      ids = boardIds();
-      orders = boards().map((board) => board.order);
+    if (draggableIsSection) {
+      ids = sectionIds();
+      orders = sections().map((section) => section.order);
+    } else if (draggableIsBoard) {
+      ids = sectionBoardIds(droppableSectionId);
+      orders = sectionBoardOrders(droppableSectionId);
     } else {
       ids = boardCardIds(droppableBoardId);
       orders = boardCardOrders(droppableBoardId);
     }
 
-    if (droppableIsBoard && !draggableIsBoard) {
+    if (droppableIsSection && draggableIsBoard) {
+      order = new Big(orders.at(-1) ?? -ORDER_DELTA).plus(ORDER_DELTA).round();
+    } else if (droppableIsBoard && !draggableIsBoard) {
       order = new Big(orders.at(-1) ?? -ORDER_DELTA).plus(ORDER_DELTA).round();
     } else {
       const draggableIndex = ids.indexOf(draggable.id);
@@ -404,13 +612,23 @@ const App: Component = () => {
     }
 
     if (order !== undefined) {
-      setEntities(draggable.id, (entity) => ({
-        ...entity,
-        order: order.toString(),
-        board: droppableBoardId,
-        x: undefined,
-        y: undefined,
-      }));
+      if (draggableIsBoard) {
+        setEntities(draggable.id, (entity) => ({
+          ...entity,
+          order: order.toString(),
+          section: droppableSectionId,
+          x: undefined,
+          y: undefined,
+        }));
+      } else {
+        setEntities(draggable.id, (entity) => ({
+          ...entity,
+          order: order.toString(),
+          board: droppableBoardId,
+          x: undefined,
+          y: undefined,
+        }));
+      }
     }
   };
 
@@ -434,13 +652,15 @@ const App: Component = () => {
       move(draggable, droppable, false);
     } else if (
       entity &&
-      ((entity.type === "card" && !entity.board) || entity.type === "board")
+      ((entity.type === "card" && !entity.board) ||
+        (entity.type === "board" && !entity.section) ||
+        entity.type === "section")
     ) {
       const node = draggable.node;
       let newX, newY;
 
-      if (entity.type === "board") {
-        // For boards, use the current position plus the drag offset
+      if (entity.type === "board" || entity.type === "section") {
+        // For boards and sections, use the current position plus the drag offset
         const currentX = entity.x || 0;
         const currentY = entity.y || 0;
         newX = currentX + dragTransform.x;
@@ -604,11 +824,26 @@ const App: Component = () => {
             >
               Add Board
             </button>
+            <button
+              class="bg-pink-300 border-2 p-2 rounded"
+              onClick={() =>
+                addSection(
+                  `Section ${sections().length + 1}`,
+                  position().x,
+                  position().y,
+                )
+              }
+            >
+              Add Section
+            </button>
+
             <div class="text-sm">
               Cards:{" "}
               {Object.values(entities).filter((e) => e.type === "card").length}
             </div>
             <div class="text-sm">Boards: {boards().length}</div>
+            <div class="text-sm">Sections: {sections().length}</div>
+
             <div class="text-sm font-medium">{username()}</div>
             <button
               class="bg-green-200 p-2 border-2 rounded block w-full"
@@ -655,8 +890,19 @@ const App: Component = () => {
             </div>
           ))}
 
-          {/* Boards */}
-          <For each={boards()}>
+          {/* Sections */}
+          <For each={sections()}>
+            {(section) => (
+              <SectionComponent
+                section={section}
+                boards={sectionBoards(section.id)}
+                getCards={boardCards}
+              />
+            )}
+          </For>
+
+          {/* Free-floating boards */}
+          <For each={freeBoards()}>
             {(board) => (
               <BoardComponent board={board} cards={boardCards(board.id)} />
             )}
@@ -672,7 +918,13 @@ const App: Component = () => {
           {(draggable) => {
             const entity = entities[draggable.id];
             return entity ? (
-              entity.type === "board" ? (
+              entity.type === "section" ? (
+                <SectionOverlay
+                  section={entity as Section}
+                  boards={sectionBoards(entity.id)}
+                  getCards={boardCards}
+                />
+              ) : entity.type === "board" ? (
                 <BoardOverlay
                   board={entity as Board}
                   cards={boardCards(entity.id)}
