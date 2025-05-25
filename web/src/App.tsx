@@ -185,13 +185,15 @@ const SortableBoard = (props: { board: Board; cards: Card[] }) => {
 
   return (
     <div
-      use:sortable
-      use:droppable
       class="sortable-board bg-gray-50 border-2 border-gray-300 rounded-lg shadow-md mb-4"
       classList={{ "opacity-25": sortable.isActiveDraggable }}
       style="width: 200px; min-height: 250px;"
     >
-      <div class="board-header bg-blue-100 p-3 rounded-t-lg cursor-move border-b">
+      <div
+        use:sortable
+        use:droppable
+        class="board-header bg-blue-100 p-3 rounded-t-lg cursor-move border-b"
+      >
         <div class="font-semibold text-gray-800">{props.board.name}</div>
       </div>
       <div class="board-content p-2 min-h-48 relative">
@@ -589,12 +591,18 @@ const App: Component = () => {
       const droppableIndex = ids.indexOf(droppable.id);
       if (draggableIndex !== droppableIndex) {
         let orderAfter, orderBefore;
-        if (draggableIndex === -1 || draggableIndex > droppableIndex) {
+
+        // Check if we're dragging from above or below the drop target
+        const draggingFromBelow = draggableIndex > droppableIndex;
+
+        if (draggableIndex === -1 || draggingFromBelow) {
+          // Insert before the drop target
           orderBefore = new Big(orders[droppableIndex]);
           orderAfter = new Big(
             orders[droppableIndex - 1] ?? orderBefore.minus(ORDER_DELTA * 2),
           );
         } else {
+          // Insert after the drop target
           orderAfter = new Big(orders[droppableIndex]);
           orderBefore = new Big(
             orders[droppableIndex + 1] ?? orderAfter.plus(ORDER_DELTA * 2),
