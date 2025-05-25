@@ -455,15 +455,17 @@ const App: Component = () => {
           return null;
         }
 
-        const closestBoard = closestCenter(
-          draggable,
-          droppables.filter(
-            (droppable) =>
-              isSortableBoard(droppable) &&
-              droppable.data?.section === closestSection.id,
-          ),
-          context,
+        const sectionBoards = droppables.filter(
+          (droppable) =>
+            isSortableBoard(droppable) &&
+            droppable.data?.section === closestSection.id,
         );
+
+        if (sectionBoards.length === 0) {
+          return closestSection;
+        }
+
+        const closestBoard = closestCenter(draggable, sectionBoards, context);
 
         if (!closestBoard) {
           return closestSection;
@@ -471,6 +473,8 @@ const App: Component = () => {
 
         const draggableSectionId = draggable.data?.section;
         const changingSection = draggableSectionId !== closestSection.id;
+
+        // If changing sections, check if we should drop at the end
         if (changingSection) {
           const belowLastBoard =
             sectionBoardIds(closestSection.id).at(-1) === closestBoard.id &&
@@ -479,6 +483,8 @@ const App: Component = () => {
           if (belowLastBoard) return closestSection;
         }
 
+        // For reordering within the same section, always return the closest board
+        // This allows both top-to-bottom and bottom-to-top reordering
         return closestBoard;
       }
     }
@@ -649,7 +655,15 @@ const App: Component = () => {
 
   const onDragOver: DragEventHandler = ({ draggable, droppable }) => {
     if (draggable.data && droppable && droppable.data) {
-      move(draggable, droppable);
+      // For boards within sections, allow reordering even when staying in same section
+      const draggableIsBoard = isSortableBoard(draggable);
+      const droppableIsBoard = isSortableBoard(droppable);
+      const sameSection =
+        draggableIsBoard &&
+        droppableIsBoard &&
+        draggable.data?.section === droppable.data?.section;
+
+      move(draggable, droppable, !sameSection);
     }
   };
 
