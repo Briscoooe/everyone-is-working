@@ -6,7 +6,6 @@ import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/otp/actor.{type Next}
-import gleam/string
 import logging
 import shared/src/shared.{type Message, AllCursors, MouseMovement, RoomUpdate}
 
