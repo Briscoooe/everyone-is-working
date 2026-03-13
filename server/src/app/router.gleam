@@ -4,25 +4,34 @@ import gleam/http.{Get}
 import gleam/int
 import gleam/json
 import gleam/string_tree
+import simplifile
 import wisp.{type Request, type Response}
 
-pub fn handle_request(req: Request) -> Response {
+pub fn handle_request(req: Request, static_dir: String) -> Response {
   use req <- web.middleware(req)
+  use <- wisp.serve_static(req, under: "/assets", from: static_dir <> "/assets")
 
   case wisp.path_segments(req) {
-    [] -> home_page(req)
+    [] -> serve_index(static_dir)
     ["token"] -> issue_token(req)
     ["hello"] -> hello(req)
-    _ -> wisp.not_found()
+    _ -> serve_index(static_dir)
   }
 }
 
-fn home_page(req: Request) -> Response {
-  use <- wisp.require_method(req, Get)
-
-  let html = string_tree.from_string("Hello, Joe!")
-  wisp.ok()
-  |> wisp.html_body(html)
+fn serve_index(static_dir: String) -> Response {
+  case simplifile.read(static_dir <> "/index.html") {
+    Ok(content) -> {
+      let html = string_tree.from_string(content)
+      wisp.ok()
+      |> wisp.html_body(html)
+    }
+    Error(_) -> {
+      let html = string_tree.from_string("Hello, Joe!")
+      wisp.ok()
+      |> wisp.html_body(html)
+    }
+  }
 }
 
 fn hello(req: Request) -> Response {

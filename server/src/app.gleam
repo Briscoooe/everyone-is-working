@@ -1,6 +1,9 @@
 import app/ws
+import gleam/erlang/os
 import gleam/erlang/process
 import gleam/http/request
+import gleam/int
+import gleam/result
 import mist
 import wisp
 import wisp/wisp_mist
@@ -13,11 +16,22 @@ pub fn main() {
   let secret_key_base = wisp.random_string(64)
   let room_actor = room_actor.start()
 
+  let port =
+    os.get_env("PORT")
+    |> result.then(int.parse)
+    |> result.unwrap(8000)
+
+  let static_dir =
+    os.get_env("STATIC_DIR")
+    |> result.unwrap("/app/static")
+
+  let handler = fn(req) { router.handle_request(req, static_dir) }
+
   let combined_handler = fn(req) {
     case request.path_segments(req) {
       ["ws"] -> ws.handle_ws(req, room_actor)
       _ -> {
-        wisp_mist.handler(router.handle_request, secret_key_base)(req)
+        wisp_mist.handler(handler, secret_key_base)(req)
       }
     }
   }
@@ -25,7 +39,7 @@ pub fn main() {
   let assert Ok(_) =
     combined_handler
     |> mist.new
-    |> mist.port(8000)
+    |> mist.port(port)
     |> mist.start_http
 
   process.sleep_forever()

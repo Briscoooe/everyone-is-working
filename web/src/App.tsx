@@ -85,7 +85,10 @@ function gleamListToArray(list: any[]) {
 async function ensureAuthInfo() {
   let authInfo = JSON.parse(localStorage.getItem("auth_info") || "null");
   if (!authInfo) {
-    authInfo = await fetch("http://localhost:8000/token").then((r) => r.json());
+    const tokenUrl = import.meta.env.DEV
+      ? "http://localhost:8000/token"
+      : "/token";
+    authInfo = await fetch(tokenUrl).then((r) => r.json());
     localStorage.setItem("auth_info", JSON.stringify(authInfo));
   }
   return authInfo;
